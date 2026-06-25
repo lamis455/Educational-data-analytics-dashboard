@@ -1,0 +1,117 @@
+shiny::runApp()
+shiny::runApp()
+install.packages(c("shiny", "ggplot2", "dplyr", "DT"))
+library(shiny)
+library(ggplot2)
+library(dplyr)
+library(DT)
+output$main_plot <- renderPlot({
+data <- filtered_data()
+req(nrow(data) > 0)
+if (input$plot_type == "Scatter Plot: Absences vs Average") {
+ggplot(data, aes(x = absences, y = average)) +
+geom_point(color = "#3498db", alpha = 0.6, size = 2) +
+geom_smooth(method = "lm", color = "#e74c3c", linewidth = 1.2, se = TRUE) +
+theme_minimal() +
+labs(
+title = "Impact of Absences on Academic Performance",
+x = "Total Number of Absences",
+y = "Overall Academic Average"
+)
+} else if (input$plot_type == "Heatmap: Goout vs Studytime") {
+heatmap_data <- data %>%
+group_by(goout, studytime) %>%
+summarise(Mean_Avg = mean(average, na.rm = TRUE), .groups = "drop")
+ggplot(heatmap_data, aes(x = factor(goout), y = factor(studytime), fill = Mean_Avg)) +
+geom_tile(color = "white", linewidth = 0.6) +
+scale_fill_distiller(palette = "YlGnBu", direction = 1, name = "Average") +
+geom_text(aes(label = round(Mean_Avg, 1)), fontface = "bold", size = 4) +
+theme_minimal() +
+labs(
+title = "Mean Grade Distribution Matrix",
+x = "Social Interaction Index (1-5)",
+y = "Weekly Study Intensity (1-4)"
+) +
+theme(
+plot.title = element_text(face = "bold"),
+panel.grid = element_blank()
+)
+} else if (input$plot_type == "Boxplot: Studytime vs Average") {
+ggplot(data, aes(x = factor(studytime), y = average, fill = factor(studytime))) +
+geom_boxplot() +
+scale_fill_manual(values = c("#EEEDFE", "#AFA9EC", "#7F77DD", "#534AB7")) +
+labs(
+title = "Grades by Study Time",
+x = "Study Time",
+y = "Average Grade"
+) +
+theme_minimal() +
+theme(legend.position = "none")
+} else if (input$plot_type == "Density Plot: Average by Sex and School") {
+ggplot(data, aes(x = average, fill = sex, color = sex)) +
+geom_density(alpha = 0.4) +
+scale_fill_manual(values = c("F" = "#7F77DD", "M" = "#1D9E75")) +
+scale_color_manual(values = c("F" = "#534AB7", "M" = "#0F6E56")) +
+facet_wrap(~ school) +
+labs(
+title = "Grade Distribution by School and Sex",
+x = "Average Grade",
+y = "Density"
+) +
+theme_minimal()
+} else if (input$plot_type == "Bar Chart: Average by Age and Sex") {
+data %>%
+group_by(age, sex) %>%
+summarise(mean_grade = mean(average, na.rm = TRUE), .groups = "drop") %>%
+mutate(mean_dir = ifelse(sex == "M", -mean_grade, mean_grade)) %>%
+ggplot(aes(x = mean_dir, y = factor(age), fill = sex)) +
+geom_col() +
+scale_fill_manual(values = c("F" = "#7F77DD", "M" = "#1D9E75")) +
+scale_x_continuous(labels = abs) +
+labs(
+title = "Average Grade by Age and Sex",
+x = "Mean Grade",
+y = "Age",
+fill = "Sex"
+) +
+theme_minimal()
+} else if (input$plot_type == "Pie Chart: Health Distribution") {
+health_data <- data %>%
+group_by(health) %>%
+summarise(count = n(), .groups = "drop") %>%
+mutate(
+perc = count / sum(count),
+label = paste0(round(perc * 100), "%")
+)
+ggplot(health_data, aes(x = "", y = perc, fill = factor(health))) +
+geom_bar(stat = "identity", width = 1, color = "white") +
+coord_polar("y", start = 0) +
+geom_text(
+aes(label = label),
+position = position_stack(vjust = 0.5),
+size = 5,
+color = "black",
+fontface = "bold"
+) +
+theme_void() +
+scale_fill_brewer(palette = "Blues") +
+labs(
+title = "Student Health Distribution (%)",
+fill = "Health Level (1-5)"
+)
+} else if (input$plot_type == "Density Plot: Absences by Failures") {
+ggplot(data, aes(x = absences, fill = factor(failures > 0))) +
+geom_density(alpha = 0.5) +
+scale_fill_manual(
+values = c("skyblue", "red"),
+labels = c("No Failures", "1+ Failures"),
+name = "Academic History"
+) +
+labs(
+title = "Relationship Between Absences and Past Failures",
+x = "Number of Absences",
+y = "Density"
+) +
+xlim(0, max(data$absences, na.rm = TRUE))
+}
+})

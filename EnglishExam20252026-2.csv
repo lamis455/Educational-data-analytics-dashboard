@@ -1,0 +1,493 @@
+library(shiny)
+library(ggplot2)
+library(dplyr)
+library(ggalluvial)
+library(ggdist) 
+library(viridis)
+library(GGally)
+
+
+CB <- c(
+  "A1" = "#0072B2",
+  "A2" = "#E69F00",
+  "B1" = "#009E73",
+  "B2" = "#D55E00",
+  "C1" = "#CC79A7",
+  "C2" = "#56B4E9"
+)
+my_theme <- theme_minimal(base_size = 13) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "top",
+    plot.title = element_text(face = "bold")
+  )
+
+
+# ── Load data ──────────────────────────────────────────────
+df_raw <- read.csv("EnglishExam20252026-2.csv", fileEncoding="UTF-8-BOM") |>
+  (\(d){ names(d) <- trimws(names(d)); d })() |>
+  dplyr::filter(!is.na(Main_Level), Main_Level != "") |>
+  dplyr::mutate(
+    Level = factor(Main_Level, levels=c("A1","A2","B1","B2","C1","C2")),
+    Sex   = dplyr::case_when(SEX=="ذكر"~"Male", SEX=="أنثى"~"Female", TRUE~NA_character_),
+    HS    = as.numeric(HIGH_SCHOOL_AVERAGE),
+    Exit  = as.numeric(EXIT_SCORE),
+    Year  = as.integer(ENROLYEAR)
+  )
+
+# ── UI ─────────────────────────────────────────────────────
+ui <- fluidPage(
+  tags$head(tags$style(HTML("
+    body { font-family: Arial, sans-serif; background:#F8F9FA; color:#222; }
+    .banner { background:#0072B2; color:white; padding:18px 28px 16px;
+           border-bottom:4px solid #E69F00; margin-bottom:20px; }
+    .banner h3 { margin:0; font-size:2.2rem; font-weight:bold; letter-spacing:-0.5px; }
+    .banner p  { margin:6px 0 0; font-size:1.1rem; opacity:.9; }
+    .card { background:white; border-radius:8px; padding:18px 22px;
+            box-shadow:0 1px 6px rgba(0,0,0,.09); margin-bottom:20px; }
+    .card h5 { color:#0072B2; margin:0 0 4px; font-size:1.15rem; font-weight:700; }
+    .card p  { color:#777; font-size:.85rem; margin:0 0 12px; }
+    .sbar { background:white; border-radius:8px; padding:16px 14px;
+            box-shadow:0 1px 6px rgba(0,0,0,.09); border-left:4px solid #E69F00; }
+    .lbl  { font-size:.9rem; font-weight:bold; letter-spacing:1px;
+            text-transform:uppercase; color:#0072B2; margin:10px 0 12px; }
+    .stats { display:flex; gap:10px; margin-bottom:16px; }
+    .sbox  { flex:1; background:white; border-radius:7px; text-align:center;
+             padding:12px; box-shadow:0 1px 5px rgba(0,0,0,.08);
+             border-top:3px solid #0072B2; }
+    .sbox .v { font-size:1.4rem; font-weight:700; color:#0072B2; }
+    .sbox .l { font-size:.68rem; color:#999; text-transform:uppercase; letter-spacing:.8px; }
+    .section-title { font-size: 1.3rem; font-weight: bold; color: #111; margin: 26px 0 14px 5px; padding-bottom: 6px; border-bottom: 2px solid #E5E7EB; }
+  "))),
+  
+  div(class="banner",
+      style = "display: flex; align-items: center; gap: 20px;",
+      tags$img(src = "logo.png", height = "160px"), 
+      div(
+        tags$h3("Student Performance Dashboard 2025–2026 | University of Jordan"),
+        tags$p("An interactive dashboard tracking student placement scores and English language progress.")
+      )
+  ),
+  sidebarLayout(
+    sidebarPanel(width=3, div(class="sbar", 
+                              div(class="lbl","Filters"),
+                              selectInput("yr",  "Year:",   c("All"="All")),
+                              selectInput("sex", "Gender:", c("All","Male","Female")),
+                              selectInput("fac", "Faculty:",c("All"="All"))
+    )),
+    
+    mainPanel(width=9,
+              uiOutput("stats"),
+              
+              # ROW 1: Teammate Part 1
+              div(class="section-title", "📊 Baseline Student Profile Analysis"),
+              fluidRow(
+                column(6, 
+                       div(class="card", 
+                           tags$h5("English Level Distribution by Gender"),
+                           tags$p("How are male and female students spread across CEFR levels?"),
+                           plotOutput("p1", height="300px")
+                       )
+                ),
+                column(6, 
+                       div(class="card", 
+                           tags$h5("High-School Average by English Level"),
+                           tags$p("Does a higher school average predict a higher English placement?"),
+                           plotOutput("p2", height="300px")
+                       )
+                )
+              ),
+              
+              # ROW 2: Teammate Part 2
+              div(class="section-title", "🎯 Outcome Performance & Score Density"),
+              fluidRow(
+                column(6, 
+                       div(class="card", 
+                           tags$h5("Average Exit Score per Level — Lollipop Chart"),
+                           tags$p("Which level achieves the highest exit exam score on average?"),
+                           plotOutput("p3", height="300px")
+                       )
+                ),
+                column(6, 
+                       div(class="card", 
+                           tags$h5("High-School Score Distribution per Level"),
+                           tags$p("How does the HS score spread differ across placement levels?"),
+                           plotOutput("p4", height="300px")
+                       )
+                )
+              ),
+              
+              # ROW 3: New Added Plot - School Background vs English Level (Full Width)
+              div(class="section-title", "🏫 School Background Analysis"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("School Background vs. English Level"),
+                           tags$p("Distribution of English placement levels across High School Branches."),
+                           plotOutput("new_p_background", height="400px")
+                       )
+                )
+              ),
+              
+              # ROW 4: New Added Plot - Father's Education vs Student GPA (Full Width)
+              div(class="section-title", "🎓 Socio-Economic Insights"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("Father's Education vs. Student GPA"),
+                           tags$p("How parental education links to student high school averages (Dot Plot Analysis)."),
+                           plotOutput("new_p_father", height="400px")
+                       )
+                )
+              ),
+              
+              # ROW 5: Faculty Leaderboard
+              div(class="section-title", "🏛️ Institutional Insights"),
+              fluidRow(
+                column(12, 
+                       div(class="card", 
+                           tags$h5("Faculty Language Leaderboard"),
+                           tags$p("Which faculties attract students with stronger English backgrounds?"),
+                           plotOutput("new_p1", height="340px")
+                       )
+                )
+              ),
+              
+              # ROW 6: Geographic Origins
+              div(class="section-title", "🌍 Regional Insights"),
+              fluidRow(
+                column(12, 
+                       div(class="card", 
+                           tags$h5("Top Geographic Background Origins"),
+                           tags$p("Average entry placement scores based on high-school diploma country."),
+                           plotOutput("new_p3", height="340px")
+                       )
+                )
+              ),
+              div(class="section-title", "📊 Correlation Matrix"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("Correlation Matrix"),
+                           plotOutput("corr_plot", height="500px")
+                       )
+                )
+              ),
+              
+              div(class="section-title", "🔀 Parallel Sets Analysis"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("Gender, Level and Result Flow"),
+                           tags$p("This plot shows how students flow from gender to English level and result."),
+                           plotOutput("parallel_plot", height="420px")
+                       )
+                )
+              ),
+              
+              div(class="section-title", "🥧 Nested Pie Analysis"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("Nested Pie Style by Gender and English Level"),
+                           tags$p("This chart shows the distribution of English levels within each gender group."),
+                           plotOutput("nested_pie_plot", height="420px")
+                       )
+                )
+              ),
+              
+              div(class="section-title", "🧩 Mosaic Plot Analysis"),
+              fluidRow(
+                column(12,
+                       div(class="card",
+                           tags$h5("Mosaic Plot: Gender and English Level"),
+                           tags$p("This plot shows the relationship between gender and English placement level."),
+                           plotOutput("mosaic_plot", height="420px")
+                       )
+                )
+              )
+    )
+  )
+)
+
+# ── Server ─────────────────────────────────────────────────
+server <- function(input, output, session) {
+  
+  observe({
+    yrs  <- sort(unique(na.omit(df_raw$Year)))
+    facs <- sort(unique(df_raw$Faculty[df_raw$Faculty != "" & !is.na(df_raw$Faculty)]))
+    updateSelectInput(session,"yr",  choices=c("All"="All", setNames(yrs,yrs)))
+    updateSelectInput(session,"fac", choices=c("All"="All", setNames(facs,facs)))
+  })
+  
+  dat <- reactive({
+    d <- df_raw
+    if (input$yr  != "All") d <- filter(d, Year    == as.integer(input$yr))
+    if (input$sex != "All") d <- filter(d, Sex     == input$sex)
+    if (input$fac != "All") d <- filter(d, Faculty == input$fac)
+    d
+  })
+  
+  # Stat boxes
+  output$stats <- renderUI({
+    d <- dat()
+    div(class="stats",
+        div(class="sbox", div(class="v", format(nrow(d),big.mark=",")), div(class="l","Students")),
+        div(class="sbox", div(class="v", n_distinct(d$Faculty[d$Faculty!=""])), div(class="l","Faculties")),
+        div(class="sbox", div(class="v", n_distinct(na.omit(d$HIGH_SCHOOL_COUNTRY))), div(class="l","Countries")),
+        div(class="sbox", div(class="v", sprintf("%.1f", mean(d$HS, na.rm=TRUE))), div(class="l","Avg HS"))
+    )
+  })
+
+  # ── Plot 1: Grouped bar ─────────────────────────────────
+  output$p1 <- renderPlot({
+    d <- dat() |> filter(!is.na(Sex)) |> count(Level, Sex)
+    
+    ggplot(d, aes(Level, n, fill = Sex)) +
+      geom_col(position = position_dodge(.7), width = .6) +
+      geom_text(aes(label = n), position = position_dodge(.7), vjust = -.4, size = 3.3, fontface = "bold") +
+      
+      # تخصيص الألوان: الأزرق للذكر والوردي للأنثى
+      scale_fill_manual(values = c("Female" = "#D55E00", "Male" = "#0072B2")) + 
+      
+      labs(x = "CEFR Level", y = "Students", fill = NULL) +
+      theme_minimal(base_size = 13) +
+      theme(panel.grid.major.x = element_blank(), 
+            panel.grid.minor = element_blank(),
+            legend.position = "top")
+  }, res = 110)
+  # ── Plot 2: Boxplot ─────────────────────────────────────
+  output$p2 <- renderPlot({
+    d <- dat() |> filter(!is.na(HS))
+    ggplot(d, aes(Level, HS, fill=Level, color=Level)) +
+      geom_boxplot(alpha=.6, outlier.alpha=.15, outlier.size=.7, width=.55, linewidth=.6) +
+      geom_jitter(aes(shape=Level), width=.12, alpha=.1, size=.9) +
+      # استخدام تدرج viridis للـ Fill و الـ Color
+      scale_fill_viridis_d(option = "viridis", guide="none") +
+      scale_color_viridis_d(option = "viridis", guide="none") +
+      scale_shape_manual(values=c(16,17,15,3,7,8), guide="none") +
+      labs(x="CEFR Level", y="High School Average (%)") +
+      theme_minimal(base_size=13) +
+      theme(panel.grid.major.x=element_blank(), panel.grid.minor=element_blank())
+  }, res=110)
+  # ── Plot 3: Lollipop ─────────────────────────────────────
+  output$p3 <- renderPlot({
+    # تعريف البيانات أولاً
+    d <- dat() |> 
+      filter(!is.na(EXIT_SCORE), EXIT_SCORE > 0) |>
+      group_by(Main_Level) |>
+      summarise(avg = mean(EXIT_SCORE, na.rm=TRUE), 
+                se = sd(EXIT_SCORE, na.rm=TRUE)/sqrt(n()), .groups="drop")
+    
+    ggplot(d, aes(Main_Level, avg, color = Main_Level)) +
+      geom_segment(aes(xend = Main_Level, y = 0, yend = avg), linewidth = 1.4, alpha = .7) +
+      geom_point(aes(shape = Main_Level), size = 6) +
+      geom_errorbar(aes(ymin = avg - se, ymax = avg + se), width = .18, linewidth = .8) +
+      geom_text(aes(label = sprintf("%.1f", avg)), vjust = -1.1, size = 3.6, fontface = "bold", color = "black") +
+      # استخدام viridis المتوافق مع عمى الألوان
+      scale_color_viridis_d(option = "viridis", guide = "none") + 
+      scale_shape_manual(values = c(16, 17, 15, 3, 7, 8), guide = "none") +
+      labs(x = "CEFR Level", y = "Average Exit Score") +
+      theme_minimal(base_size = 13) +
+      theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank())
+  }, res = 110)
+  
+  # ── Plot 4: Density ─────────────────────────────────────
+  output$p4 <- renderPlot({
+    d <- dat() |> filter(!is.na(HS))
+    
+    ggplot(d, aes(HS, fill = Level, color = Level)) +
+      geom_density(alpha = .45, linewidth = .8) +
+      # استخدام viridis هنا أيضاً لضمان التناسق بين الرسمين
+      scale_fill_viridis_d(option = "viridis") +
+      scale_color_viridis_d(option = "viridis") +
+      labs(x = "High School Average (%)", y = "Density", fill = "Level", color = "Level") +
+      theme_minimal(base_size = 13) +
+      theme(panel.grid.minor = element_blank(),
+            legend.position = "top",
+            legend.title = element_text(size = 10))
+  }, res = 110)
+  #  School Background vs English Level ──
+  output$new_p_background <- renderPlot({
+    
+    plot_data <- dat() |> 
+      filter(!is.na(HIGH_SCHOOL_BRANCH),
+             HIGH_SCHOOL_BRANCH != "",
+             !is.na(Level))
+    
+    validate(
+      need(nrow(plot_data) > 0, "No data available")
+    )
+    
+    ggplot(plot_data, aes(
+      x = HIGH_SCHOOL_BRANCH,
+      y = Level,
+      color = HS
+    )) +
+      geom_jitter(
+        alpha = 0.6,
+        size = 1.6,
+        width = 0.25,
+        height = 0.2
+      ) +
+      scale_color_viridis_c(option = "plasma") +
+      coord_flip() +  
+      theme_minimal()
+    
+  }, res = 110)
+  #  Father's Education vs Student GPA ──
+  output$new_p_father <- renderPlot({
+    plot_data <- dat() |> 
+      filter(FATHER_DEGREE %in% c("بكالوريوس", "أقل من توجيهي"), !is.na(HS))
+    
+    ggplot(plot_data, aes(x = FATHER_DEGREE, y = HS, fill = FATHER_DEGREE)) +
+      stat_dots(
+        side = "left", 
+        quantiles = 20,      
+        color = "black", 
+        alpha = 0.85,
+        dotsize = 0.75
+      ) +
+      scale_fill_manual(values = c("أقل من توجيهي" = "#E69F00", "بكالوريوس" = "#0072B2"), guide = "none") +
+      theme_minimal(base_size = 13) +
+      labs(
+        title = "Father's Education vs. Student GPA",
+        subtitle = "How parental education links to student scores",
+        x = "Father's Academic Degree",
+        y = "High School Average (%)"
+      ) +
+      theme(
+        plot.title = element_text(face = "bold", size = 14, color = "#0072B2"),
+        plot.subtitle = element_text(size = 10, face = "italic"),
+        axis.title = element_text(face = "bold"),
+        panel.grid.minor = element_blank()
+      )
+  }, res = 110)
+  
+  # ── Faculty Comparison ────────────────────────
+  output$new_p1 <- renderPlot({
+    d <- dat() |> 
+      filter(!is.na(Faculty), Faculty != "") |> 
+      group_by(Faculty) |> 
+      summarise(avg_score = mean(SCORE, na.rm = TRUE)) |> 
+      arrange(desc(avg_score)) |> 
+      slice_head(n = 10)
+    
+    ggplot(d, aes(x = reorder(Faculty, avg_score), y = avg_score)) +
+      geom_point(size = 3, color = "#0072B2") +  
+      coord_flip() + 
+      labs(x = NULL, y = "Average Placement Score (Out of 50)") +
+      theme_minimal(base_size = 13)
+  }, res = 110)
+  
+  # ── Geographic Origin ────────────────────────
+  output$new_p3 <- renderPlot({
+    d <- dat() |> 
+      filter(!is.na(HIGH_SCHOOL_COUNTRY), HIGH_SCHOOL_COUNTRY != "") |> 
+      group_by(HIGH_SCHOOL_COUNTRY) |> 
+      summarise(count = n(), avg_score = mean(SCORE, na.rm = TRUE)) |> 
+      filter(count > 5) |> 
+      arrange(desc(avg_score)) |> 
+      slice_head(n = 8)
+    
+    ggplot(d, aes(x = reorder(HIGH_SCHOOL_COUNTRY, -avg_score), y = avg_score)) +
+      geom_col(fill = "#CC79A7", width = 0.8, alpha = 0.9) + 
+      geom_text(aes(label = sprintf("%.1f", avg_score)), 
+                vjust = -0.5, size = 4, fontface = "bold", color = "#333333") + 
+      labs(x = "High School Country", y = "Average Entry Placement Score") +
+      theme_minimal(base_size = 13) +
+      theme(
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.text.x = element_text(face = "bold", size = 11)
+      ) +
+      expand_limits(y = max(d$avg_score) * 1.1)
+  }, res = 110)
+  # ── Correlogram ─────────────────────────────
+  output$corr_plot <- renderPlot({
+    
+    num_data <- df_raw |>
+      dplyr::select(HIGH_SCHOOL_AVERAGE, SCORE, EXIT_SCORE) |>
+      dplyr::rename(
+        `HS Average` = HIGH_SCHOOL_AVERAGE,
+        `Placement Score` = SCORE,
+        `Exit Score` = EXIT_SCORE
+      ) |>
+      na.omit()
+    
+    GGally::ggpairs(
+      num_data,
+      title = "Correlation Matrix: Student Scores",
+      
+      upper = list(
+        continuous = GGally::wrap("smooth", alpha = 0.3, color = "#0072B2", size = 0.5, se = FALSE)
+      ),
+      # الجزء السفلي: يبقى كما هو (رسومات انسيابية)
+      lower = list(
+        continuous = GGally::wrap("smooth", alpha = 0.2, color = "#0072B2", size = 0.5)
+      ),
+      
+      # القطر: التوزيع
+      diag = list(
+        continuous = GGally::wrap("densityDiag", fill = "#56B4E9", alpha = 0.6)
+      )
+    ) + 
+      theme_bw() + 
+      theme(
+        panel.grid.minor = element_blank(),
+        plot.title = ggplot2::element_text(face = "bold", size = 16)
+      )
+  }, res = 110)
+  # ── Parallel Sets ───────────────────────────
+  output$parallel_plot <- renderPlot({
+    d <- dat() |>
+      filter(!is.na(Sex), !is.na(Main_Level), !is.na(SCORE)) |>
+      mutate(Result = ifelse(SCORE >= 60, "Pass", "Fail"))
+    
+    ggplot(d, aes(axis1 = Sex, axis2 = Main_Level, axis3 = Result)) +
+      # استخدام alpha للشفافية وتلوين الخيوط بناءً على Main_Level
+      geom_alluvium(aes(fill = Main_Level), alpha = 0.6) + 
+      # إضافة لوحة ألوان viridis
+      scale_fill_viridis_d(option = "viridis") + 
+      geom_stratum(width = 0.25, fill = "grey90", color = "grey40") +
+      geom_text(stat = "stratum", aes(label = after_stat(stratum)), size = 4, fontface = "bold") +
+      theme_minimal(base_size = 13) +
+      labs(title = "Parallel Sets: Gender → English Level → Result", 
+           x = NULL, 
+           y = "Number of Students",
+           fill = "English Level") + 
+      theme(panel.grid = element_blank(), legend.position = "bottom")
+  }, res = 110)
+  
+  # ── Nested Pie ──────────────────────────────
+  output$nested_pie_plot <- renderPlot({
+    pie_data <- dat() |>
+      filter(!is.na(Sex), !is.na(Main_Level)) |>
+      count(Sex, Main_Level) |>
+      group_by(Sex) |>
+      mutate(prop = n / sum(n)) # تحويل للنسب لضمان اكتمال الدائرة
+    
+    ggplot(pie_data, aes(x = 2, y = prop, fill = Main_Level)) +
+      geom_bar(stat = "identity", width = 1, color = "white") +
+      coord_polar(theta = "y") +
+      xlim(0.5, 2.5) +
+      facet_wrap(~Sex) +
+      scale_fill_viridis_d(option = "viridis") + # تدرج متوافق مع عمى الألوان
+      theme_void() +
+      theme(
+        strip.text = element_text(size = 12, face = "bold"),
+        plot.title = element_text(hjust = 0.5, size = 14, face = "bold")
+      ) +
+      labs(title = "Nested Pie Style by Gender and English Level")
+  }, res = 110)
+  # ── Mosaic Plot ───────────────────────────── 
+  output$mosaic_plot <- renderPlot({
+    d <- dat() |> filter(!is.na(Sex),
+!is.na(Main_Level))
+    mosaicplot(table(d$Sex, d$Main_Level),color = TRUE,
+               main = "Mosaic Plot: Gender vs English Level",
+               xlab = "Gender", ylab = "English Level") },
+res = 110) }
+
+shinyApp(ui = ui, server = server) 
